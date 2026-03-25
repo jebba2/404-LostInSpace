@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>404 - Lost in Space</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #0f172a; font-family: sans-serif; transition: cursor 0.2s; }
+        canvas { display: block; }
+        
+        /* The cursor is only hidden when this class is active on the body */
+        .game-active { cursor: none; }
+
+        .ui-layer { 
+            pointer-events: none; /* Let clicks pass through to the game engine */
+            z-index: 20;
+        }
+        
+        .interactive { 
+            pointer-events: auto; /* Re-enable clicks for buttons/links */
+        }
+
+        #shieldStatus { transition: opacity 0.3s ease; }
+    </style>
+</head>
+<body class="flex items-center justify-center h-screen">
+
+    <canvas id="gameCanvas" class="absolute inset-0"></canvas>
+
+    <div class="ui-layer absolute inset-0 flex flex-col items-center justify-center text-center p-6">
+        
+        <div id="startScreen" class="interactive">
+            <h1 class="text-7xl font-bold text-teal-400 mb-2 drop-shadow-2xl">404</h1>
+            <h2 class="text-xl text-slate-300 mb-8 max-w-xs mx-auto">You're lightyears off course. Dodge meteors to survive.</h2>
+            <button onclick="startGame()" class="px-10 py-4 bg-teal-500 hover:bg-teal-400 text-slate-900 font-black rounded-full transition-all transform hover:scale-105 shadow-[0_0_20px_rgba(45,212,191,0.4)]">
+                START MISSION
+            </button>
+        </div>
+
+        <div id="deathScreen" class="hidden interactive">
+            <h2 id="deathTitle" class="text-5xl font-bold text-red-500 mb-2">CRASHED!</h2>
+            <p class="text-slate-300 mb-8 text-2xl font-mono">FINAL SCORE: <span id="finalScore" class="text-white">0</span></p>
+            <div class="flex flex-col md:flex-row gap-4">
+                <button onclick="startGame()" class="px-8 py-3 bg-teal-500 text-slate-900 font-bold rounded-full hover:bg-teal-400 transition-all">Try Again</button>
+                <a href="/" class="px-8 py-3 border border-slate-500 text-slate-300 rounded-full hover:bg-slate-800 transition-all">Return to Home</a>
+            </div>
+        </div>
+
+        <div id="scoreBoard" class="hidden absolute top-10 flex flex-col items-center gap-2">
+            <div class="flex gap-12 text-teal-400 text-3xl font-mono font-bold tracking-tighter">
+                <div>SCORE: <span id="currentScore">0</span></div>
+                <div class="text-slate-500 text-xl self-end">BEST: <span id="highScoreDisplay">0</span></div>
+            </div>
+            <div id="shieldStatus" class="text-blue-400 font-black tracking-widest opacity-0 animate-pulse">🛡️ SHIELD ACTIVE</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const deathScreen = document.getElementById('deathScreen');
+        const scoreBoard = document.getElementById('scoreBoard');
+        
+        let gameActive = false;
+        let score = 0;
+        let bestScore = localStorage.getItem('astroBestScore') || 0;
+        let player = { x: window.innerWidth/2, y: window.innerHeight/2, size: 35, hasShield: false };
+        let enemies = [];
+        let powerups = [];
+        let stars = [];
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initStars();
+        }
+        
+        function initStars() {
+            stars = [];
+            for(let i = 0; i < 150; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    size: Math.random() * 2,
+                    speed: Math.random() * 1.5 + 0.3
+                });
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Mouse/Touch Tracking
+        window.addEventListener('mousemove', e => { 
+            player.x = e.clientX; 
+            player.y = e.clientY; 
+        });
+        window.addEventListener('touchmove', e => {
+            player.x = e.touches[0].clientX;
+            player.y = e.touches[0].clientY;
+            e.preventDefault();
+        }, {passive: false});
+
+        function spawnEnemy() {
+            if(!gameActive) return;
+            enemies.push({
+                x: Math.random() * canvas.width,
+                y: -50,
+                speed: Math.random() * 3 + 2 + (score / 1500),
+                size: Math.random() * 35 + 15,
+                rot: Math.random() * Math.PI * 2,
+                rotSpeed: Math.random() * 0.08 - 0.04
+            });
+            setTimeout(spawnEnemy, Math.max(70, 450 - (score / 25)));
+        }
+
+        function spawnPowerup() {
+            if(!gameActive) return;
+            if(!player.hasShield) {
+                powerups.push({ x: Math.random() * canvas.width, y: -50, speed: 1.5 });
+            }
+            setTimeout(spawnPowerup, 12000);
+        }
+
+        function startGame() {
+            score = 0;
+            enemies = [];
+            powerups = [];
+            player.hasShield = false;
+            gameActive = true;
+            
+            // UI Logic
+            document.body.classList.add('game-active'); // Hides mouse
+            document.getElementById('highScoreDisplay').innerText = bestScore;
+            document.getElementById('shieldStatus').style.opacity = "0";
+            startScreen.classList.add('hidden');
+            deathScreen.classList.add('hidden');
+            scoreBoard.classList.remove('hidden');
+            
+            spawnEnemy();
+            spawnPowerup();
+            animate();
+        }
+
+        function animate() {
+            if(!gameActive) return;
+            
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Stars
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(star => {
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                ctx.fill();
+                star.y += star.speed;
+                if(star.y > canvas.height) star.y = 0;
+            });
+
+            // 2. Player
+            if(player.hasShield) {
+                ctx.beginPath();
+                ctx.arc(player.x, player.y + 5, 45, 0, Math.PI * 2);
+                ctx.strokeStyle = '#60a5fa';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(96, 165, 250, 0.15)';
+                ctx.fill();
+            }
+            ctx.font = '40px serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('👨‍🚀', player.x, player.y + 15);
+
+            // 3. Powerups
+            powerups.forEach((p, i) => {
+                p.y += p.speed;
+                ctx.font = '30px serif';
+                ctx.fillText('🛡️', p.x, p.y);
+                if (Math.hypot(player.x - p.x, player.y - p.y) < 45) {
+                    player.hasShield = true;
+                    document.getElementById('shieldStatus').style.opacity = "1";
+                    powerups.splice(i, 1);
+                }
+            });
+
+            // 4. Meteors
+            enemies.forEach((en, i) => {
+                en.y += en.speed;
+                en.rot += en.rotSpeed;
+                ctx.save();
+                ctx.translate(en.x, en.y);
+                ctx.rotate(en.rot);
+                ctx.font = `${en.size}px serif`;
+                ctx.fillText('☄️', 0, 0);
+                ctx.restore();
+
+                if (Math.hypot(player.x - en.x, player.y - en.y) < (player.size + en.size) / 2) {
+                    if(player.hasShield) {
+                        player.hasShield = false;
+                        document.getElementById('shieldStatus').style.opacity = "0";
+                        enemies.splice(i, 1);
+                    } else {
+                        endGame();
+                    }
+                }
+                if(en.y > canvas.height + 60) enemies.splice(i, 1);
+            });
+
+            score++;
+            document.getElementById('currentScore').innerText = Math.floor(score / 10);
+            requestAnimationFrame(animate);
+        }
+
+        function endGame() {
+            gameActive = false;
+            document.body.classList.remove('game-active'); // Shows mouse
+            
+            const final = Math.floor(score / 10);
+            deathScreen.classList.remove('hidden');
+            scoreBoard.classList.add('hidden');
+            document.getElementById('finalScore').innerText = final;
+
+            if (final > bestScore) {
+                bestScore = final;
+                localStorage.setItem('astroBestScore', bestScore);
+                document.getElementById('deathTitle').innerText = "NEW RECORD!";
+            } else {
+                document.getElementById('deathTitle').innerText = "CRASHED!";
+            }
+        }
+    </script>
+</body>
+</html>
